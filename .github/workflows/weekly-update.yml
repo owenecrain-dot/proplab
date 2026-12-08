@@ -1,0 +1,66 @@
+# Every Tuesday morning (after Monday Night Football), rebuild the data with the newest
+# week from nflverse, save it to the repo, and redeploy the app to shinyapps.io.
+# Can also be run by hand: GitHub repo -> Actions -> Weekly data update -> Run workflow.
+#
+# One-time setup: GitHub repo -> Settings -> Secrets and variables -> Actions -> add
+#   SHINYAPPS_NAME, SHINYAPPS_TOKEN, SHINYAPPS_SECRET  (from shinyapps.io -> Account -> Tokens)
+
+name: Weekly data update
+
+on:
+  schedule:
+    - cron: "37 13 * * 2"   # Tuesdays ~8:37am Eastern (13:37 UTC)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          packages: |
+            any::nflreadr
+            any::shiny
+            any::bslib
+            any::plotly
+            any::DT
+            any::jsonlite
+            any::testthat
+            any::rsconnect
+
+      - name: Rebuild data
+        run: Rscript data-raw/build_data.R
+
+      - name: Run tests
+        run: Rscript -e 'testthat::test_dir("tests/testthat", stop_on_failure = TRUE)'
+
+      - name: Save updated data to the repo
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/app_data.rds
+          git commit -m "Weekly data update" || echo "No new data"
+          git push
+
+      - name: Redeploy to shinyapps.io
+        env:
+          SHINYAPPS_NAME: ${{ secrets.SHINYAPPS_NAME }}
+          SHINYAPPS_TOKEN: ${{ secrets.SHINYAPPS_TOKEN }}
+          SHINYAPPS_SECRET: ${{ secrets.SHINYAPPS_SECRET }}
+        run: |
+          Rscript -e '
+            rsconnect::setAccountInfo(name = Sys.getenv("SHINYAPPS_NAME"),
+                                      token = Sys.getenv("SHINYAPPS_TOKEN"),
+                                      secret = Sys.getenv("SHINYAPPS_SECRET"))
+            rsconnect::deployApp(appFiles = c("app.R", "R", "data", "methodology.md"),
+                                 appName = "proplab", forceUpdate = TRUE)
+          '

@@ -1,0 +1,11 @@
+.Rhistory
+.RData
+.Rproj.user/
+.Renviron
+rsconnect/
+renv/library/
+data-raw/cache/
+.Rproj.user
+.httr-oauth
+.DS_Store
+.quarto
